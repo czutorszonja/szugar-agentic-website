@@ -7388,13 +7388,15 @@ export function buildOutfit(drafts, profile, opts = {}) {
     // cloth (tailor-hang.js): the older shrink-wrap passes below are skipped for what it tailored
     // ... and so do shorts with legs on, from any maker: the older passes met at the zip but left the
     // seat's bulge above it and the thighs' below, so the two pieces never read as one pair of trousers
-    const legsOn = built.some((m) => m && m.kind === 'trouser-leg') && built.some((m) => m && m.kind === 'shorts-base');
     const topHem = built.find((m) => m && m.kind === 'bodice' && m.design && typeof m.design.hemYAt === 'function');
     const yFrom = topHem && !PROOF_CUT ? Math.max(...Array.from({ length: 24 }, (_, k) => topHem.design.hemYAt((k / 24) * TAU - Math.PI))) + 1 : Infinity;
     // ... and so does a plainly cut skirt from any maker: drawn as the body pushed outward, a wool mini
     // dented in over the thighs, and the visitor's own skirt changed shape when a marketplace sleeve joined it
     const skirt = PROOF_CUT || plainSkirt(built, fit);
-    const tailored = skirt || legsOn ? tailorLower(built, fit, { recomputeNormals }, { skirt, yFrom }) : { skirt: false, trousers: false };
+    // ... and so do shorts worn on their own, from any maker: cut to take a leg at the zip, they came in under the
+    // crotch and stood out again from there to the hem, a flared band at both sides (the capsule's shorts never did)
+    const shorts = built.some((m) => m && m.kind === 'shorts-base');
+    const tailored = skirt || shorts ? tailorLower(built, fit, { recomputeNormals }, { skirt, yFrom, straight: !PROOF_CUT }) : { skirt: false, trousers: false };
     if (!tailored.trousers) luxeHang(built, fit);
     const tl = built.find((m) => m && m.kind === 'trouser-leg');
     const sb = built.find((m) => m && m.kind === 'shorts-base');

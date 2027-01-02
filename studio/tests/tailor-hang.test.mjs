@@ -237,3 +237,51 @@ test("trousers fall in one line from the hip on every size, slim ones first: no 
     }
   }
 });
+
+test("shorts worn without legs fall straight from the hip on every draw path and size: no flared band at the hem", () => {
+  // (cut to take a leg at the zip, they came in under the crotch and stood out 1.5 to 2.3 cm again from there to the hem, on every look but the capsule's)
+  const top = MARKET.find((it) => it.id === "margin").parts;
+  try {
+    for (const [say, bust, waist, hip, height] of [["UK 8", 83, 64, 90, 165], ["the sample figure", 87, 65, 93, 175], ["UK 12", 92, 74, 99, 168], ["UK 16", 98, 80, 106, 168], ["UK 22", 122, 106, 130, 168]]) {
+      const M = { ...pg.measurements, bust, waist, hip, height }; const body = mannequinProfile({ ...M, heightCm: height });
+      for (const capsule of [false, true]) for (const [wear, more] of [["alone", []], ["under the Margin waistcoat", capsule ? null : top]]) for (const hemLip of [true, false]) {
+        if (!more) continue;
+        const r = pg.compute({ modules: [{ kind: "shorts-base", options: {}, cut: hemLip ? { hemLip } : {}, drape: "medium" }, ...more.map((p) => ({ options: {}, drape: "medium", ...p }))], fit: { mode: "measure", band: null }, measurements: M });
+        assert.notEqual(r.ok, false, r.reason);
+        setProofCut(capsule);
+        const o = buildOutfit(r.derived.drafts, body, { display: "luxe" }); const sb = o.modules.find((m) => m.kind === "shorts-base");
+        const name = `${say}, ${wear}, ${capsule ? "capsule" : "standard"} path${hemLip ? "" : ", no lap hem"}`;
+        const P = sb.mesh.positions; const g = mainGrids(sb).find((q) => P[3 * (q.start + 32)] > 0); const C1 = g.cols + 1;
+        // per ring: how far out the cloth stands at the side, in front and behind
+        const rings = Array.from({ length: g.rows }, (_, i) => { const e = { y: P[3 * (g.start + i * C1) + 1], x: -Infinity, f: -Infinity, b: -Infinity }; for (let j = 0; j <= g.cols; j++) { const v = 3 * (g.start + i * C1 + j); e.x = Math.max(e.x, P[v]); e.f = Math.max(e.f, P[v + 2]); e.b = Math.max(e.b, -P[v + 2]); } return e; }).filter((e) => e.y < o.fit.hipY);
+        assert.ok(rings.length >= 12, `${name}: ${rings.length} rings below the hip`);
+        for (const [side, k] of [["side", "x"], ["front", "f"], ["back", "b"]]) {
+          let least = Infinity; let out = 0; for (const e of rings) { least = Math.min(least, e[k]); out = Math.max(out, e[k] - least); }
+          assert.ok(out <= 0.5, `${name}: the ${side} stands out ${out.toFixed(2)} cm again below its narrowest`);
+        }
+        // and the cloth stays off the body
+        const used = drawnVerts(sb); let worst = Infinity;
+        for (let v = 0; v < used.length; v++) if (used[v] && P[3 * v + 1] < o.fit.hipY) worst = Math.min(worst, body.clearance([P[3 * v], P[3 * v + 1], P[3 * v + 2]], ["torso", "legs"]));
+        assert.ok(worst > -0.05, `${name}: ${worst.toFixed(2)} cm inside the body`);
+      }
+    }
+  } finally { setProofCut(true); }
+});
+
+test("the mini alone hangs as an A-line from the hip on every size: no dip over the thighs with a flared band under it", () => {
+  // (on fuller figures, whose fullest girth is down at the thighs, all its spread came in the last hand above the hem: a 1.2 cm dip)
+  try {
+    for (const capsule of [true, false]) for (const [say, bust, waist, hip, height] of [["UK 8", 83, 64, 90, 165], ["the sample figure", 87, 65, 93, 175], ["UK 12", 92, 74, 99, 168], ["UK 16", 98, 80, 106, 168], ["UK 22", 122, 106, 130, 168]]) {
+      const M = { ...pg.measurements, bust, waist, hip, height };
+      const r = pg.compute({ modules: [{ kind: "skirt-base", options: {}, cut: { hemLip: true }, drape: "medium" }], fit: { mode: "measure", band: null }, measurements: M }); assert.notEqual(r.ok, false, r.reason);
+      setProofCut(capsule);
+      const o = buildOutfit(r.derived.drafts, mannequinProfile({ ...M, heightCm: height }), { display: "luxe" }); const sk = o.modules[0];
+      const P = sk.mesh.positions; const g = mainGrids(sk)[0]; const C1 = g.cols + 1;
+      const side = Array.from({ length: g.rows }, (_, i) => { const e = { x: 0, y: 0 }; for (let j = 0; j <= g.cols; j++) { const v = 3 * (g.start + i * C1 + j); if (Math.abs(P[v]) > e.x) { e.x = Math.abs(P[v]); e.y = P[v + 1]; } } return e; });
+      const yHem = side.at(-1).y; const line = side.filter((e) => e.y <= o.fit.hipY && e.y >= yHem + 5); assert.ok(line.length >= 6, `${say}: ${line.length} rows`);
+      const [a, b] = [line[0], line.at(-1)]; let dip = 0;
+      for (const e of line) dip = Math.max(dip, a.x + ((b.x - a.x) * (a.y - e.y)) / (a.y - b.y) - e.x);
+      assert.ok(dip <= 0.3, `${say}, ${capsule ? "capsule" : "standard"} path: the side line dips ${dip.toFixed(2)} cm inside a straight fall from the hip`);
+    }
+  } finally { setProofCut(true); }
+});
