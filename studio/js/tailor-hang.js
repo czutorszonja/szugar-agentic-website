@@ -71,6 +71,8 @@ const WAIST_EASE = 0.5;
 const PART_CM = 3.2;       // the wide legs: the gap between the two hems (a fork of light from the crotch)
 const PART_SHORT_CM = 2.8; // the bermudas: the gap between the two hems at the knee
 const WIDE_ASPECT = 0.85;  // a pressed wide leg hangs a little deeper (crease to crease) than it is wide (FU1A 0.62 -> 0.85: at 0.62 it was a deep box that read no wider than the slim leg from the front)
+const PART_OWN_CM = 1.2;   // shorts on their own: the gap between the two hems, a hand below the crotch
+const OWN_IN_CM = 0.8;     // ... and their hem this far inside the hip at the side (half of it in front and behind)
 const SHORT_ASPECT = 0.88; // ... the bermudas rounder (CFA 0.74 -> 0.88: a deep box in side view)
 const OUT_IN_CM = 2.0;     // the outer hem at least this inside the hip: the leg falls from the thigh (CFA 1.4 -> 2.0)
 const WIDE_OUT_IN_CM = 0.42; // (FU1A) the wide legs' outer hem: straight down from the hip, this far inside the body's hip line
@@ -575,6 +577,19 @@ function tailorSkirt(built, fit, h) {
       sm[i * NA + a] = Math.max(floorAt(i, a), acc / wsum);
     }
   }
+  // the mini alone on a fuller figure: the fullest girth is down at the thighs there, so its whole spread came in the last
+  // hand above the hem and stood out as a flared band. The cloth hangs from the hip instead: per angle, pulled taut from
+  // where it last touches there to the hem (the straight side seam of its pattern), never in from where it lay
+  const taut = mini ? smooth01((fit.hipY - yFull - 1) / 2) : 0;
+  if (taut > 0) {
+    const iTop = clamp(Math.round((fit.waistY - 6 - q0) / YB), 1, NT - 1); const on = [];
+    for (let a = 0; a < NA; a++) {
+      const r = (i) => sm[i * NA + a]; on.length = 0;
+      for (let i = 0; i <= iTop; i++) { while (on.length > 1) { const p = on[on.length - 2]; const q = on[on.length - 1]; if ((r(q) - r(p)) * (i - p) <= (r(i) - r(p)) * (q - p)) on.pop(); else break; } on.push(i); }
+      const line = []; for (let k = 1; k < on.length; k++) for (let i = on[k - 1]; i < on[k]; i++) line.push(lerp(r(on[k - 1]), r(on[k]), (i - on[k - 1]) / (on[k] - on[k - 1])));
+      line.forEach((v, i) => { sm[i * NA + a] = lerp(r(i), v, taut); });
+    }
+  }
   // ... and a little round the circle (about 7.5 degrees) to soften the hull's corners
   const sm2 = new Float64Array(NT * NA);
   for (let i = 0; i < NT; i++) for (let a = 0; a < NA; a++) {
@@ -643,7 +658,7 @@ function tailorSkirt(built, fit, h) {
 
 // ---- trousers / shorts -------------------------------------------------------------------------
 
-function tailorTrousers(built, fit, h, yFrom = Infinity) {
+function tailorTrousers(built, fit, h, yFrom = Infinity, straight = false) {
   const sb = built.find((m) => m && m.kind === 'shorts-base');
   if (!sb) return false;
   const tl = built.find((m) => m && m.kind === 'trouser-leg');
@@ -687,7 +702,10 @@ function tailorTrousers(built, fit, h, yFrom = Infinity) {
   // from the crotch), its outer side falls from the thigh to a hem a little inside the hip, and the
   // drafted girth goes into its depth (a pressed leg hangs deeper, crease to crease, than it is
   // wide), so every ring keeps the draft's girth
-  const parted = !!tl && clamp((WALL_X + 2 - (kH.cx - rH * 1.03)) / 2, 0, 1) > 0.5;
+  // shorts on their own off the capsule path keep the leg opening they are cut to (the zip's girth): they fall straight
+  // from the hip, the seat and the tummy, and what the opening has over the thigh goes into its depth, never out at the sides
+  const own = straight && !tl;
+  const parted = own || !!tl && clamp((WALL_X + 2 - (kH.cx - rH * 1.03)) / 2, 0, 1) > 0.5;
   // the half above the crotch: the hang hull of the torso, eased, x >= 0
   const Dcache = new Map();
   // (CFA) above the fork the section rounds HIP_ROUND of the way from the hull toward an ellipse of
@@ -765,14 +783,14 @@ function tailorTrousers(built, fit, h, yFrom = Infinity) {
     // legAtY trues each ring to the draft below)
     const r = shortLegs ? SHORT_ASPECT : WIDE_ASPECT;
     const w = hemC / (Math.PI * Math.sqrt((1 + 1 / (r * r)) / 2));
-    const xIn = WALL_X + (shortLegs ? PART_SHORT_CM : PART_CM) / 2;
+    const xIn = WALL_X + (own ? PART_OWN_CM : shortLegs ? PART_SHORT_CM : PART_CM) / 2;
     // (FU1A) the wide legs fall straight from the hip: the outer hem just inside the body's hip line
     let hipX = Infinity;
     if (!shortLegs && typeof fit.torsoPolyAt === 'function') { hipX = 0; for (const q of fit.torsoPolyAt(fit.hipY) || []) hipX = Math.max(hipX, Math.abs(q[0])); if (!(hipX > 0)) hipX = Infinity; }
-    const xOut = Math.min(xIn + w, ext0.xOut - (shortLegs ? OUT_IN_CM : WIDE_OUT_IN_CM), hipX - WIDE_OUT_IN_CM);
+    const xOut = Math.min(xIn + w, ext0.xOut - (own ? OWN_IN_CM : shortLegs ? OUT_IN_CM : WIDE_OUT_IN_CM), hipX - WIDE_OUT_IN_CM);
     const d = (hemC / Math.PI) ** 2 * 2 / 4; // (a^2 + b^2) of the ellipse
     const b = Math.sqrt(Math.max(1, d - ((xOut - xIn) / 2) ** 2));
-    Object.assign(ext1, { xIn, xOut, zF: kH.cz + b, zB: kH.cz - b });
+    Object.assign(ext1, { xIn, xOut, zF: own ? Math.min(kH.cz + b, ext0.zF - OWN_IN_CM / 2) : kH.cz + b, zB: own ? Math.max(kH.cz - b, ext0.zB + OWN_IN_CM / 2) : kH.cz - b });
   }
   const span = Math.max(1, yCG - yHem);
   // slim legs: each side is the cloth pulled straight from the fork to the hem over whatever stands out
@@ -1098,10 +1116,11 @@ function weldCentre(mesh) {
 /**
  * (method A) Re-lay the worn lower pieces so they hang. Returns the kinds it tailored
  * ({ skirt, trousers }); garment-mesh skips its older shrink-wrap passes for those. skirt false: the
- * trousers only; yFrom: the trousers only from this height down.
+ * trousers only; yFrom: the trousers only from this height down; straight: shorts worn without legs keep
+ * the leg opening they are cut to.
  */
-export function tailorLower(built, fit, helpers, { skirt = true, yFrom } = {}) {
-  return { skirt: skirt && tailorSkirt(built, fit, helpers), trousers: tailorTrousers(built, fit, helpers, yFrom) };
+export function tailorLower(built, fit, helpers, { skirt = true, yFrom, straight = false } = {}) {
+  return { skirt: skirt && tailorSkirt(built, fit, helpers), trousers: tailorTrousers(built, fit, helpers, yFrom, straight) };
 }
 
 export const _test = { hull2, grow, zRange, rayHit, halfProfile, tubeProfile, profilePoly, hangHull, fullestY, CROTCH_DROP };
